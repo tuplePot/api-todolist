@@ -3,6 +3,7 @@ import type { Types } from "mongoose";
 /** How much an agent may touch the open project folder in the AI office. */
 export type AgentProjectAccess = "none" | "read" | "edit";
 export type AgentEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type AgentGender = "male" | "female";
 
 export interface IAgent {
 	/**
@@ -27,6 +28,8 @@ export interface IAgent {
 	 */
 	rolePrompt?: string;
 	color?: string;
+	/** Decides how the character looks; null/unset keeps the neutral default. */
+	gender?: AgentGender | null;
 	/** Optional `.vrm` file name inside the office's `karakter/` folder. */
 	vrm?: string | null;
 	/** Claude model alias or id, e.g. "opus", "sonnet". */

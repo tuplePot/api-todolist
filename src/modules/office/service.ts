@@ -123,11 +123,33 @@ export abstract class OfficeService {
 			if (tk) return inScope(await workspaceOf("task", tk[1]));
 			return denied;
 		}
+		// Creating a ticket: the body decides the workspace, so the tasks route
+		// finishes the check with `createError` once the body is validated.
+		if (method === "POST" && path === "/api/tasks") return null;
 		const st = method === "PATCH" && path.match(TASK_STATUS);
 		const cm = method === "POST" && path.match(TASK_COMMENT);
 		const id = (st || cm || [])[1];
 		if (id) return inScope(await workspaceOf("task", id));
 		return denied;
+	}
+
+	/**
+	 * Why this office may not create this ticket, or null when it may. The office
+	 * only creates hand-off tickets (e.g. "QA, please test this"): in a team
+	 * workspace, inside a project, assigned to an AI agent.
+	 */
+	static async createError(
+		office: OfficeUser,
+		body: { workspace: string; project?: string | null; assignedAgent?: string | null },
+	): Promise<string | null> {
+		const allowed = (await officeWorkspaces(office.sub)).some(
+			(w) => String(w._id) === body.workspace,
+		);
+		if (!allowed)
+			return "This office connection only works in your team workspaces";
+		if (!body.project || !body.assignedAgent)
+			return "The office can only create a ticket in a project, assigned to an AI agent";
+		return null;
 	}
 
 	// ─── Pairing (called by the office, no login) ──────────────────────────────

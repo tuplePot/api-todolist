@@ -16,7 +16,7 @@ import type { TaskStatus } from "./types";
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Fields shown for an assigned AI agent on task payloads.
-const AGENT_FIELDS = "slug name role color isArchived";
+const AGENT_FIELDS = "slug name role color gender isArchived";
 
 export abstract class TaskService {
 	// Fetch a task together with the caller's role in its workspace.

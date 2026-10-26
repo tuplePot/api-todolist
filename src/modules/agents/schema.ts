@@ -18,6 +18,7 @@ const AgentSchema = new Schema<IAgent>(
 		// Legacy per-agent prompt; new agents use `skill` instead.
 		rolePrompt: { type: String, maxlength: 20000 },
 		color: { type: String },
+		gender: { type: String, enum: ["male", "female", null], default: null },
 		vrm: { type: String, default: null },
 		model: { type: String, default: null },
 		effort: {

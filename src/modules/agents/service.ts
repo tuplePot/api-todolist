@@ -339,6 +339,7 @@ export abstract class AgentService {
 				project: project(a.team?.project),
 				mission: a.mission ?? "",
 				color: a.color ?? null,
+				gender: a.gender ?? null,
 				vrm: a.vrm ?? null,
 				extraTools: a.extraTools ?? [],
 				extraFolders: a.extraFolders ?? [],

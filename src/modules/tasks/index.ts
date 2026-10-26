@@ -1,6 +1,9 @@
 import { Elysia, t } from "elysia";
 import { guard } from "../../libs/guard";
+import { fail } from "../../libs/response";
 import { objectId, objectIdParam } from "../../libs/schema";
+import { OfficeService } from "../office/service";
+import type { OfficeUser } from "../office/types";
 import {
 	checklistAddBody,
 	checklistUpdateBody,
@@ -27,9 +30,22 @@ export const tasksModule = new Elysia({ prefix: "/tasks" }).guard({}, (app) =>
 			({ user, query }) => TaskService.findToday(user.sub, query),
 			{ query: todayQuery },
 		)
-		.post("/", ({ user, body }) => TaskService.create(user.sub, body), {
-			body: taskCreate,
-		})
+		.post(
+			"/",
+			async ({ user, body }) => {
+				// An office token reaches here with only a coarse check; its limits
+				// depend on the body, so finish the check now.
+				if (user.role === "office") {
+					const denied = await OfficeService.createError(
+						user as OfficeUser,
+						body,
+					);
+					if (denied) return fail(403, denied);
+				}
+				return TaskService.create(user.sub, body);
+			},
+			{ body: taskCreate },
+		)
 		.get(
 			"/:id",
 			({ user, params: { id } }) => TaskService.findById(id, user.sub),

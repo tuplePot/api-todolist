@@ -41,6 +41,7 @@ interface KantorEmployee {
 	role?: string;
 	division?: string;
 	color?: string;
+	gender?: string;
 	vrm?: string | null;
 	extraTools?: string[];
 	extraFolders?: string[];
@@ -307,6 +308,9 @@ async function main() {
 			mission: (e.mission || extractMission(rolePrompt)).slice(0, 500),
 			...(skillId ? { skill: skillId } : {}),
 			...(e.color && HEX_RE.test(e.color) ? { color: e.color } : {}),
+			...(e.gender === "male" || e.gender === "female"
+				? { gender: e.gender }
+				: {}),
 			vrm: e.vrm ?? null,
 			model: e.model && MODEL_RE.test(e.model) ? e.model : null,
 			effort: e.effort && EFFORTS.includes(e.effort) ? e.effort : null,

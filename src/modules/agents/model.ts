@@ -19,6 +19,7 @@ const effort = t.Union([
 	t.Literal("xhigh"),
 	t.Literal("max"),
 ]);
+const gender = t.Union([t.Literal("male"), t.Literal("female")]);
 const projectAccess = t.Union([
 	t.Literal("none"),
 	t.Literal("read"),
@@ -43,6 +44,7 @@ export const agentCreate = t.Object({
 	// Left out → the active skill of the agent's role is linked automatically.
 	skill: t.Optional(t.Union([objectId, t.Null()])),
 	color: t.Optional(hexColor),
+	gender: t.Optional(t.Union([gender, t.Null()])),
 	vrm: t.Optional(t.Union([t.String({ maxLength: 200 }), t.Null()])),
 	model: t.Optional(
 		t.Union([t.String({ pattern: MODEL_PATTERN, maxLength: 80 }), t.Null()]),
@@ -65,6 +67,7 @@ export const agentUpdate = t.Partial(
 		mission: t.String({ maxLength: 500 }),
 		skill: t.Union([objectId, t.Null()]),
 		color: t.Union([hexColor, t.Null()]),
+		gender: t.Union([gender, t.Null()]),
 		vrm: t.Union([t.String({ maxLength: 200 }), t.Null()]),
 		model: t.Union([
 			t.String({ pattern: MODEL_PATTERN, maxLength: 80 }),
