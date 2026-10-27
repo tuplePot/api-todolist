@@ -460,10 +460,10 @@ export abstract class TaskService {
 				// Agents are workspace-scoped, so they never follow a task across.
 				t.set("assignedAgent", null);
 			} else {
-				// An agent in another project's room cannot follow it either.
+				// An agent that doesn't work on the new project cannot follow it either.
 				const agent = t.assignedAgent?.toString();
-				const room = agent ? await AgentService.roomProjectId(agent) : null;
-				if (room && room !== projectId) t.set("assignedAgent", null);
+				if (agent && !(await AgentService.takesProject(agent, projectId)))
+					t.set("assignedAgent", null);
 			}
 			changes.push({
 				id: t.id as string,

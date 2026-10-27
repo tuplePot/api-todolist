@@ -29,6 +29,8 @@ const extraTools = t.Array(
 	t.String({ pattern: MCP_TOOL_PATTERN, maxLength: 120 }),
 	{ maxItems: 30 },
 );
+export const AGENT_PROJECTS_MAX = 20;
+const projects = t.Array(objectId, { maxItems: AGENT_PROJECTS_MAX });
 const extraFolders = t.Array(t.String({ minLength: 1, maxLength: 300 }), {
 	maxItems: 10,
 });
@@ -40,6 +42,7 @@ export const agentCreate = t.Object({
 	name: t.String({ minLength: 1, maxLength: 80 }),
 	role: t.String({ minLength: 1, maxLength: 120 }),
 	team: t.Optional(t.Union([objectId, t.Null()])),
+	projects: t.Optional(projects),
 	mission: t.Optional(t.String({ maxLength: 500 })),
 	// Left out → the active skill of the agent's role is linked automatically.
 	skill: t.Optional(t.Union([objectId, t.Null()])),
@@ -64,6 +67,7 @@ export const agentUpdate = t.Partial(
 		name: t.String({ minLength: 1, maxLength: 80 }),
 		role: t.String({ minLength: 1, maxLength: 120 }),
 		team: t.Union([objectId, t.Null()]),
+		projects,
 		mission: t.String({ maxLength: 500 }),
 		skill: t.Union([objectId, t.Null()]),
 		color: t.Union([hexColor, t.Null()]),
@@ -84,7 +88,7 @@ export const agentUpdate = t.Partial(
 export const agentQuery = t.Object({
 	workspace: objectId,
 	team: t.Optional(objectId),
-	/** Only agents that may take tickets of this project (its room or a general one). */
+	/** Only agents that may take tickets of this project (room, projects list, or any). */
 	project: t.Optional(objectId),
 	projectAccess: t.Optional(projectAccess),
 	search: t.Optional(t.String({ maxLength: 100 })),

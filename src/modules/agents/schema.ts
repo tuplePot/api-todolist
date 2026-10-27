@@ -13,6 +13,7 @@ const AgentSchema = new Schema<IAgent>(
 		name: { type: String, required: true, trim: true, maxlength: 80 },
 		role: { type: String, required: true, trim: true, maxlength: 120 },
 		team: { type: Schema.Types.ObjectId, ref: "AgentTeam", default: null },
+		projects: [{ type: Schema.Types.ObjectId, ref: "Project" }],
 		mission: { type: String, maxlength: 500 },
 		skill: { type: Schema.Types.ObjectId, ref: "AgentSkill", default: null },
 		// Legacy per-agent prompt; new agents use `skill` instead.
@@ -49,6 +50,7 @@ const AgentSchema = new Schema<IAgent>(
 AgentSchema.index({ workspace: 1, slug: 1 }, { unique: true });
 AgentSchema.index({ workspace: 1, isArchived: 1, position: 1 });
 AgentSchema.index({ team: 1 });
+AgentSchema.index({ projects: 1 });
 AgentSchema.index({ skill: 1 });
 
 export const Agent = mongoose.model<IAgent>("Agent", AgentSchema);

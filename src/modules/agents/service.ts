@@ -6,6 +6,7 @@ import { AgentSkill } from "../agent-skills/schema";
 import { AgentSkillService } from "../agent-skills/service";
 import { AgentTeam } from "../agent-teams/schema";
 import { TEAM_PROJECT_POPULATE } from "../agent-teams/service";
+import { Project } from "../projects/schema";
 import { WorkspaceService } from "../workspaces/service";
 import type {
 	AgentCreate,
@@ -23,13 +24,18 @@ const TEAM_POPULATE = {
 
 // The prompt itself stays out of agent responses; it lives on the skill.
 const SKILL_POPULATE = { path: "skill", select: "name role isArchived" };
-const AGENT_POPULATE = [TEAM_POPULATE, SKILL_POPULATE];
+const PROJECTS_POPULATE = {
+	path: "projects",
+	select: "name key color isArchived",
+};
+const AGENT_POPULATE = [TEAM_POPULATE, SKILL_POPULATE, PROJECTS_POPULATE];
 
+type PopulatedProject = { _id: unknown; name: string; key: string };
 type PopulatedRoom = {
 	_id: unknown;
 	name: string;
 	color?: string;
-	project?: { _id: unknown; name: string; key: string } | null;
+	project?: PopulatedProject | null;
 } | null;
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -93,9 +99,37 @@ export abstract class AgentService {
 	}
 
 	/**
+	 * Cleans an agent's project list: drops repeats; every project must exist and
+	 * live in the agent's workspace. Newly added ones must also be active (ones
+	 * the agent already had may stay after their project gets archived).
+	 */
+	private static async resolveProjects(
+		ids: string[],
+		workspaceId: string,
+		current: string[] = [],
+	): Promise<{ projects: string[]; error?: undefined } | { error: string }> {
+		const unique = [...new Set(ids)];
+		if (!unique.length) return { projects: [] };
+		const found = await Project.find(
+			{ _id: { $in: unique } },
+			{ workspace: 1, isArchived: 1 },
+		).lean();
+		const byId = new Map(found.map((p) => [p._id.toString(), p]));
+		for (const id of unique) {
+			const project = byId.get(id);
+			if (!project) return { error: "Project not found" };
+			if (project.workspace.toString() !== workspaceId)
+				return { error: "Project belongs to a different workspace" };
+			if (project.isArchived && !current.includes(id))
+				return { error: "Project is archived" };
+		}
+		return { projects: unique };
+	}
+
+	/**
 	 * Used by tasks: returns an error message when the agent cannot work on a
-	 * task in `workspaceId` / `projectId`, or null when it can. An agent whose
-	 * team (room) is bound to a project only works on that project's tickets.
+	 * task in `workspaceId` / `projectId`, or null when it can. An agent bound
+	 * to projects (its room's and/or its own list) only works on those.
 	 */
 	static async assignableError(
 		agentId: string,
@@ -110,30 +144,67 @@ export abstract class AgentService {
 		if (agent.workspace.toString() !== workspaceId)
 			return "Agent belongs to a different workspace";
 		if (agent.isArchived) return "Agent is archived";
-		const room = await this.roomProjectId(agentId);
-		if (room && room !== projectId)
-			return "This agent works in the room of another project";
+		if (!(await this.takesProject(agentId, projectId)))
+			return "This agent does not work on this project";
 		return null;
 	}
 
-	/** Project the agent's team (room) is bound to, or null for a general room. */
-	static async roomProjectId(agentId: string): Promise<string | null> {
-		const agent = await Agent.findById(agentId, { team: 1 }).lean();
-		if (!agent?.team) return null;
-		const team = await AgentTeam.findById(agent.team, { project: 1 }).lean();
-		return team?.project?.toString() ?? null;
+	/**
+	 * Every project the agent works on: its room's project plus its own list.
+	 * Empty = the agent takes any project.
+	 */
+	static async projectIds(agentId: string): Promise<string[]> {
+		const agent = await Agent.findById(agentId, {
+			team: 1,
+			projects: 1,
+		}).lean();
+		if (!agent) return [];
+		const ids = new Set((agent.projects ?? []).map((p) => p.toString()));
+		if (agent.team) {
+			const team = await AgentTeam.findById(agent.team, { project: 1 }).lean();
+			if (team?.project) ids.add(team.project.toString());
+		}
+		return [...ids];
 	}
 
-	/** Teams of the workspace bound to a project other than `projectId`. */
-	private static async otherProjectTeamIds(
+	/** Whether the agent may work on tickets of `projectId` (null = no project). */
+	static async takesProject(
+		agentId: string,
+		projectId: string | null,
+	): Promise<boolean> {
+		const ids = await this.projectIds(agentId);
+		return ids.length === 0 || (!!projectId && ids.includes(projectId));
+	}
+
+	/**
+	 * Mongo filter for agents that may take `projectId`: it is in their list,
+	 * or their room is bound to it, or they have no project at all (no list
+	 * and a general room).
+	 */
+	private static async takesProjectFilter(
 		workspaceId: string,
 		projectId: string,
 	) {
-		const teams = await AgentTeam.find(
-			{ workspace: workspaceId, project: { $nin: [null, projectId] } },
-			{ _id: 1 },
-		).lean();
-		return teams.map((t) => t._id);
+		const [own, other] = await Promise.all([
+			AgentTeam.find(
+				{ workspace: workspaceId, project: projectId },
+				{ _id: 1 },
+			).lean(),
+			AgentTeam.find(
+				{ workspace: workspaceId, project: { $nin: [null, projectId] } },
+				{ _id: 1 },
+			).lean(),
+		]);
+		return {
+			$or: [
+				{ projects: projectId },
+				{ team: { $in: own.map((t) => t._id) } },
+				{
+					"projects.0": { $exists: false },
+					team: { $nin: other.map((t) => t._id) },
+				},
+			],
+		};
 	}
 
 	static async findAll(userId: string, query: AgentQuery) {
@@ -144,13 +215,10 @@ export abstract class AgentService {
 		if (!query.includeArchived) filter.isArchived = false;
 		if (query.team) filter.team = query.team;
 		if (query.projectAccess) filter.projectAccess = query.projectAccess;
-		if (query.project) {
-			const excluded = await this.otherProjectTeamIds(
-				query.workspace,
-				query.project,
-			);
-			filter.$and = [{ team: { $nin: excluded } }];
-		}
+		if (query.project)
+			filter.$and = [
+				await this.takesProjectFilter(query.workspace, query.project),
+			];
 		if (query.search) {
 			const re = new RegExp(escapeRegex(query.search), "i");
 			filter.$or = [{ name: re }, { role: re }, { slug: re }];
@@ -198,8 +266,15 @@ export abstract class AgentService {
 		);
 		if (resolved.error !== undefined) return fail(400, resolved.error);
 
+		const projects = await this.resolveProjects(
+			data.projects ?? [],
+			data.workspace,
+		);
+		if (projects.error !== undefined) return fail(400, projects.error);
+
 		const agent = await Agent.create({
 			...data,
+			projects: projects.projects,
 			skill: resolved.skill,
 			// Prompts live on skills now; never store a per-agent copy.
 			rolePrompt: undefined,
@@ -224,12 +299,23 @@ export abstract class AgentService {
 			if (teamError) return fail(400, teamError);
 		}
 
+		let projectsChange: string[] | null = null;
+		if (data.projects !== undefined) {
+			const resolved = await this.resolveProjects(
+				data.projects,
+				agent.workspace.toString(),
+				(agent.projects ?? []).map((p) => p.toString()),
+			);
+			if (resolved.error !== undefined) return fail(400, resolved.error);
+			projectsChange = resolved.projects;
+		}
+
 		// The skill follows the role: re-check an explicit pick, or re-pick the
 		// role's skill when only the role changed.
 		const nextRole = data.role ?? agent.role;
 		const roleChanged =
 			data.role !== undefined && roleKeyOf(data.role) !== roleKeyOf(agent.role);
-		const { skill: skillInput, ...rest } = data;
+		const { skill: skillInput, projects: _projects, ...rest } = data;
 		let skillChange: { skill: Types.ObjectId | null } | null = null;
 		if (skillInput !== undefined || roleChanged) {
 			const resolved = await this.resolveSkill(
@@ -243,6 +329,7 @@ export abstract class AgentService {
 
 		Object.assign(agent, rest);
 		if (skillChange) agent.set("skill", skillChange.skill);
+		if (projectsChange) agent.set("projects", projectsChange);
 		// A linked skill replaces the agent's own (legacy) prompt.
 		if (agent.skill) agent.set("rolePrompt", undefined);
 		await agent.save();
@@ -291,6 +378,9 @@ export abstract class AgentService {
 			Agent.find({ workspace: query.workspace, isArchived: false })
 				.sort({ position: 1, createdAt: 1 })
 				.populate<{ team: PopulatedRoom }>(TEAM_POPULATE)
+				.populate<{ projects: (PopulatedProject | null)[] }>(
+					PROJECTS_POPULATE,
+				)
 				.lean(),
 			AgentTeam.find({ workspace: query.workspace, isArchived: false })
 				.sort({ position: 1, createdAt: 1 })
@@ -302,8 +392,20 @@ export abstract class AgentService {
 
 		// Rooms of the office: one per team; a team bound to a project is that
 		// project's room, so the office can lay out e.g. "Floor 1: DolphinPOS".
-		const project = (p: NonNullable<PopulatedRoom>["project"]) =>
+		const project = (p: PopulatedProject | null | undefined) =>
 			p ? { _id: p._id, key: p.key, name: p.name } : null;
+		// Room project first, then the agent's own list, without repeats.
+		const projectsOf = (a: (typeof agents)[number]) => {
+			const seen = new Set<string>();
+			const out: NonNullable<ReturnType<typeof project>>[] = [];
+			for (const p of [a.team?.project, ...(a.projects ?? [])]) {
+				const entry = project(p);
+				if (!entry || seen.has(String(entry._id))) continue;
+				seen.add(String(entry._id));
+				out.push(entry);
+			}
+			return out;
+		};
 		const rooms = teams.map((t) => ({
 			id: t._id,
 			name: t.name,
@@ -336,7 +438,10 @@ export abstract class AgentService {
 				role: a.role,
 				division: a.team?.name?.toLowerCase() ?? null,
 				roomId: a.team?._id ?? null,
+				// The room's project (single, for older offices) and every project
+				// the agent works on. Empty `projects` = takes any project.
 				project: project(a.team?.project),
+				projects: projectsOf(a),
 				mission: a.mission ?? "",
 				color: a.color ?? null,
 				gender: a.gender ?? null,

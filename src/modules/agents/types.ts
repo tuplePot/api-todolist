@@ -15,6 +15,11 @@ export interface IAgent {
 	/** Job title, e.g. "Senior Software Engineer". */
 	role: string;
 	team?: Types.ObjectId | null;
+	/**
+	 * Projects this agent works on, on top of its room's project (if any).
+	 * Room project + these = every project it may take; none at all = any project.
+	 */
+	projects?: Types.ObjectId[];
 	/** One-line mission; the office router uses it to pick who handles a message. */
 	mission?: string;
 	/**
