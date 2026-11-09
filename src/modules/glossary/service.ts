@@ -79,7 +79,10 @@ export abstract class GlossaryService {
 		const entry = await GlossaryEntry.findOne({ _id: id, createdBy: userId });
 		if (!entry) return fail(404, "Glossary entry not found");
 
-		Object.assign(entry, data);
+		const { color, ...rest } = data;
+		Object.assign(entry, rest);
+		// null means "remove the color" — unset the field instead of storing null
+		if (color !== undefined) entry.color = color ?? undefined;
 		await entry.save();
 		return ok(entry, "Glossary entry updated");
 	}

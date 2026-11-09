@@ -11,7 +11,8 @@ const confidenceEnum = t.Union([
 export const glossaryCreate = t.Object({
 	term: t.String({ minLength: 1, maxLength: 255 }),
 	definition: t.String({ minLength: 1 }),
-	color: t.Optional(t.String({ pattern: "^#[0-9a-fA-F]{6}$" })),
+	// null = no color (the form sends null when nothing is picked)
+	color: t.Optional(t.Nullable(t.String({ pattern: "^#[0-9a-fA-F]{6}$" }))),
 	category: t.Optional(t.String({ maxLength: 100 })),
 	sourceNote: t.Optional(t.String({ maxLength: 1000 })),
 	confidence: t.Optional(confidenceEnum),
@@ -21,7 +22,8 @@ export const glossaryUpdate = t.Partial(
 	t.Object({
 		term: t.String({ minLength: 1, maxLength: 255 }),
 		definition: t.String({ minLength: 1 }),
-		color: t.String({ pattern: "^#[0-9a-fA-F]{6}$" }),
+		// null clears the color
+		color: t.Nullable(t.String({ pattern: "^#[0-9a-fA-F]{6}$" })),
 		category: t.String({ maxLength: 100 }),
 		sourceNote: t.String({ maxLength: 1000 }),
 		confidence: confidenceEnum,
