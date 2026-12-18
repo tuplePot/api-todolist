@@ -54,6 +54,8 @@ export const agentCreate = t.Object({
 	),
 	effort: t.Optional(t.Union([effort, t.Null()])),
 	projectAccess: t.Optional(projectAccess),
+	/** Tickets are answered in writing (posted on the ticket) instead of coded. */
+	answersTickets: t.Optional(t.Boolean()),
 	extraTools: t.Optional(extraTools),
 	extraFolders: t.Optional(extraFolders),
 	position: t.Optional(t.Number()),
@@ -79,6 +81,7 @@ export const agentUpdate = t.Partial(
 		]),
 		effort: t.Union([effort, t.Null()]),
 		projectAccess,
+		answersTickets: t.Boolean(),
 		extraTools,
 		extraFolders,
 		position: t.Number(),

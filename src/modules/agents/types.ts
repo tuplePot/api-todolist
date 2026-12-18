@@ -41,6 +41,13 @@ export interface IAgent {
 	model?: string | null;
 	effort?: AgentEffort | null;
 	projectAccess: AgentProjectAccess;
+	/**
+	 * How the office works this agent's tickets. `true` = the agent writes the
+	 * answer (an article, post ideas, research) and the office posts it on the
+	 * ticket; no code folder needed. `false` = it changes code in the ticket's
+	 * project folders (needs `projectAccess`).
+	 */
+	answersTickets: boolean;
 	/** Read-only connector tool names (`mcp__…`) granted to this agent. */
 	extraTools: string[];
 	/** Extra folders (relative to the office root) the agent may read. */

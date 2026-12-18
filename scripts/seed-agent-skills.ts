@@ -26,6 +26,7 @@
  *   bun run seed:agent-skills --dry          # show the plan, write nothing
  *   bun run seed:agent-skills                # create missing skills + link
  *   bun run seed:agent-skills --update       # also overwrite existing skills
+ *   bun run seed:agent-skills --update --only=flutter-developer   # one file
  *
  * Env (optional): IMPORT_API_URL, WORKSPACE_ID (default: personal workspace).
  */
@@ -62,10 +63,17 @@ type SkillFile = {
 	prompt: string;
 };
 
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 const DRY = args.has("--dry");
 const UPDATE = args.has("--update");
 const LIST_WORKSPACES = args.has("--workspaces");
+const ONLY = new Set(
+	(argv.find((a) => a.startsWith("--only="))?.slice(7) ?? "")
+		.split(",")
+		.map((s) => s.trim().replace(/\.md$/, ""))
+		.filter(Boolean),
+);
 
 const SKILLS_DIR = path.join(import.meta.dir, "agent-skills");
 const API_URL = (
@@ -166,8 +174,11 @@ async function main() {
 	const files = fs
 		.readdirSync(SKILLS_DIR)
 		.filter((f) => f.endsWith(".md"))
+		.filter((f) => ONLY.size === 0 || ONLY.has(f.replace(/\.md$/, "")))
 		.sort()
 		.map(readSkillFile);
+	if (ONLY.size > 0 && files.length === 0)
+		throw new Error(`--only matched no file in ${SKILLS_DIR}`);
 	const workspace = await resolveWorkspace();
 	console.log(
 		`API:       ${API_URL}${DRY ? "   (dry run)" : ""}\nFiles:     ${files.length} in ${SKILLS_DIR}\n`,

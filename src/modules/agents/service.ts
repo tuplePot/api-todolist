@@ -449,6 +449,8 @@ export abstract class AgentService {
 				extraTools: a.extraTools ?? [],
 				extraFolders: a.extraFolders ?? [],
 				projectAccess: a.projectAccess,
+				// Answer tickets in writing (no code) instead of working in a repo.
+				answersTickets: a.answersTickets === true,
 				model: a.model ?? null,
 				effort: a.effort ?? null,
 				skill: skill ? { id: skill._id, name: skill.name } : null,

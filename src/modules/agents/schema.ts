@@ -32,6 +32,7 @@ const AgentSchema = new Schema<IAgent>(
 			enum: ["none", "read", "edit"],
 			default: "none",
 		},
+		answersTickets: { type: Boolean, default: false },
 		extraTools: { type: [String], default: [] },
 		extraFolders: { type: [String], default: [] },
 		workspace: {

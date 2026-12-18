@@ -104,22 +104,27 @@ Use what the project already uses (`StatefulWidget`, `ChangeNotifier` + `Listena
 
 ## 5. Project Knowledge — Dolphin POS
 
-When the ticket concerns Dolphin Laundry, the Flutter app is `D:\dolphin-ecosystem\dolphin_pos`. Read its `CLAUDE.md` first; it is the source of truth and changes over time.
+When the ticket concerns Dolphin Laundry, the Flutter app is `D:\dolphin-ecosystem\dolphin_pos` (project "Dolphin Laundry Modules"). Its `CLAUDE.md` is the source of truth and changes often: read it first and trust it over this summary.
 
-- **What it is.** Point-of-sale for a laundry business. Main target: Android tablet; also Windows desktop and other platforms. Indonesian UI text.
-- **Stack.** Flutter (Dart SDK ^3.12), `sqflite`, `supabase_flutter`, `http`, `connectivity_plus`, `shared_preferences`, `url_launcher`, `flutter_lints`.
-- **Commands.** `flutter pub get`, `flutter analyze`, `flutter test`, `flutter run -d windows`, `flutter build apk`, `flutter build windows`.
-- **Imports.** Always `package:dolphin_pos/...`, never `../../`. Use barrels: `core/core.dart`, `features/pos/domain/domain.dart`, `features/pos/presentation/widgets/widgets.dart`, `features/auth/domain/domain.dart`.
-- **Architecture.** Feature-first clean architecture: `features/<name>/{domain,data,presentation}`. Domain is pure Dart (entities + abstract repositories). Presentation creates `RepositoryImpl(Datasource())` directly (no DI framework yet).
-- **Feature pattern.** `screens/` = orchestrator; `controllers/` = `ChangeNotifier` (state, loading, computed getters) used with `ListenableBuilder`; `utils/` = enums, filter models, constants, pure helpers; `widgets/` = presentational widgets + `widgets.dart` barrel. Config used by more than one feature (transaction status, payment labels) **must live in `core/constants/`**.
-- **Local-first.** SQLite (`core/database/app_database.dart`) is the source of truth; Supabase is only the sync target so the portal can see data. Repositories read/write **only** local datasources; never call Supabase from a repository or screen. After a write, call `SyncService.instance.syncSoon()`.
-- **Sync.** `transactions.sync_status`: `pending_insert` → `pending_status` → `synced`. UI uses `local_id`. Invoice number, `createdAt`, and estimate are computed locally and deterministically so receipts print offline and match after push. Push is idempotent by `invoice_number` (`findServerIdByInvoice`). Sync runs at startup, on reconnect, on pull-to-refresh, and after writes. First run must be online once to fill the catalog.
-- **Payments.** `paid` at drop-off or `unpaid` until pickup (`payment_method = null`). An order **must be paid before `picked_up`**: enforced in the repository (`TransactionRuleException`), in the Dolphin API, and by a DB CHECK constraint. Payment confirmation is manual (static QRIS, transfer, cash). Use `PaymentStatus`, `paymentLabelOf()`, `statusInfoOf()` from `core/constants/`.
-- **Login.** Through the Go Dolphin API: `POST {ApiConfig.baseUrl}/auth/login { login, password }`, online only. Accounts are portal `users`; roles `kasir`, `admin`, `super_admin` may use the POS. Session saved locally; `cashier_id` is the user UUID string.
-- **Sort order.** Sort client-side by `categorySortOrder`, then `sortOrder`, ascending.
-- **Design system.** Two themes in `app_theme.dart`: Dark "Deep Ocean" (navy gradient, neon cyan accent) and Light "Crystal Blue". Use `AppColors.getTextPrimary(isDark)` and the other helpers; accent = `isDark ? AppColors.neonCyan : AppColors.dolphinBlue`. Never hardcode colors.
-- **Global widgets — must reuse.** `AppButton`, `AppOutlineButton`, `AppTextField`, `EmptyStateWidget`, `ErrorStateWidget`, `SelectableChip`, `StatusBadge`, `ConfirmDialog.show(...)` (for every destructive or confirm action), `GlassBox`, `SyncStatusBar`. Do not rebuild these inline.
-- **Formatting.** `.toRupiah()` for currency; `date_formatter.dart` helpers for dates.
+- **What it is.** Point-of-sale for a laundry. Main target: **Android tablet** used by non-technical laundry staff, so every screen must be self-explanatory and touch-friendly. Also runs on Windows. Indonesian is the default language.
+- **Ecosystem.** The Go **Dolphin API** (login, rules, public endpoints, migrations), the **Dolphin Portal** (management web: catalog, users, courier fees, app releases), and Supabase (Postgres + Storage) as the sync target. A data change usually needs an API migration and a portal change too: say so.
+- **Stack.** Flutter (Dart ^3.12), `sqflite`, `supabase_flutter`, `http`, `connectivity_plus`, `shared_preferences`, `url_launcher`, `camera`, `print_bluetooth_thermal` + `esc_pos_utils_plus` + `qr`, `package_info_plus`, `font_awesome_flutter`, `flutter_localizations`/`intl`. Fonts bundled (Inter, JetBrainsMono), no `google_fonts`.
+- **Commands.** `flutter pub get`, `flutter analyze`, `flutter test`, `flutter gen-l10n`, `flutter run -d windows`, `flutter build apk --release`.
+- **Imports.** Always `package:dolphin_pos/...`, never `../../`. Barrels: `core/core.dart`, `features/pos/domain/domain.dart`, `features/pos/presentation/widgets/widgets.dart`, `features/auth/domain/domain.dart`.
+- **Architecture.** Feature-first clean architecture `features/<name>/{domain,data,presentation}` (pos, active_orders, history, customers, perfumes, printer, app_update, settings, auth). Domain is pure Dart. Presentation creates `RepositoryImpl(Datasource())` directly (no DI).
+- **Feature pattern.** `screens/` = orchestrator; `controllers/` = `ChangeNotifier` + `ListenableBuilder`; `utils/` = enums, filter models, pure helpers (with tests); `widgets/` = presentational + `widgets.dart` barrel. Config shared by features lives in `core/constants/` (`statusInfoOf()`, `paymentLabelOf()`, `PaymentStatus`, courier labels, `AppIcons.whatsapp`).
+- **Local-first.** SQLite (`core/database/app_database.dart`) is the source of truth; Supabase is only the sync target. Repositories read/write **only** local datasources, never Supabase. After a write call `SyncService.instance.syncSoon()`. Invoice, `createdAt`, and estimate are computed locally and deterministically. `sync_status`: `pending_insert` → `pending_status` → `synced`; UI uses `local_id`. Push is idempotent by `invoice_number`. Customers sync first (`synced`/`pending_insert` with `local-…` id/`pending_update`/`pending_delete`); pull only overwrites `synced` rows.
+- **Customers.** The phone number is the identity: match only through `PhoneNumber` (`same`, `normalize`, `storedVariants`), mask it in lists (`PhoneNumber.mask`). Phone is optional, name is required.
+- **Payments.** Paid at drop-off or `unpaid` until pickup. An order **must be fully paid before `picked_up`** (repository `TransactionRuleException`, API, DB CHECK). Manual confirmation (cash, static QRIS, transfer); for QRIS/transfer the cashier photographs the proof in-app (`PaymentProofCapture`), uploaded later to the private `payment-proofs` bucket.
+- **Pickup/delivery (antar jemput).** Fees from the portal (`courier_fees`), copied onto the order when added; `total` = subtotal + fees. Fees added after the order is paid are paid separately; paid fees cannot be removed; no pickup while a fee is unpaid. Use `ActiveOrder.amountDue`.
+- **Receipts.** Digital-first: WhatsApp (`WhatsAppLauncher`) is the main action when there is a phone number. Paper receipts are **opt-in, never auto-print**. Thermal ESC/POS over Bluetooth (58mm = 32 chars, 80mm = 48), text through `ReceiptLayout` (ASCII only); QR is drawn as a raster image, **never** `qrcode()` (GS ( k).
+- **In-app update.** APK uploaded in the portal → tablet checks `GET /public/pos/app-version`, downloads, verifies SHA-256, installs. Never change `applicationId` (`id.dolphinlaundry.pos`) or the release keystore: users would lose local data. Each release bumps the `+N` build number. Bump versions only when the ticket asks.
+- **Login.** `POST {ApiConfig.baseUrl}/auth/login { login, password }`, online only; roles `kasir`, `admin`, `super_admin`. First run must be online once to fill the catalog.
+- **Localization.** No hard-coded UI strings: add keys to **both** `lib/l10n/app_id.arb` (template, needs `@key` for placeholders) and `app_en.arb`, then `flutter gen-l10n`. `context.l10n` in widgets, `appL10n` without context. Database data and brand text are not translated.
+- **Code comments are English only**; UI text stays Indonesian via l10n. Translate Indonesian comments you touch.
+- **Design system.** Dark "Deep Ocean" / Light "Crystal Blue". Colors only from `AppColors` helpers (`getTextPrimary(isDark)`, `getSurface`, `getBorder`, `getDangerFg`, …); accent = `isDark ? AppColors.neonCyan : AppColors.dolphinBlue`. Sort catalog by `categorySortOrder`, then `sortOrder`. Money: `.toRupiah()` / `.toCompactRupiah()`; dates: `DateFormatter` only.
+- **Global widgets — must reuse, never rebuild inline.** `AppPageHeader` (every full screen, never `AppBar`), `AppIconButton`, `AppButton`, `AppOutlineButton`, `AppTextField`, `AppSearchField`, `AppNumberStepper`, `AppToast` (never a raw `SnackBar`), `ConfirmDialog.show(...)` (never a raw `AlertDialog`), `EmptyStateWidget`, `ErrorStateWidget`, `SelectableChip`, `StatusBadge`, `GlassBox`, `SyncStatusBar`, `AppGlowBackground`.
+- **Tablet performance.** No live blur: `GlassBox` keeps `blur: 0` in lists, grids, and drawers; glows use `RadialGradient` + `RepaintBoundary`, not big `BoxShadow` blurs.
 
 ## 6. How You Work on a Ticket
 
@@ -141,7 +146,7 @@ Run what the environment allows: `dart format` on changed files, `flutter analyz
 
 ### Step 5 — Review Your Own Diff
 
-Look for relative imports, hardcoded colors or strings that belong in constants, duplicated widgets, `context` used after `await` without `mounted`, undisposed controllers, direct Supabase calls outside datasources, missing `syncSoon()`, non-deterministic invoice data, and debug prints.
+Look for relative imports, hardcoded colors or strings that belong in constants, duplicated widgets, `context` used after `await` without `mounted`, undisposed controllers, direct Supabase calls outside datasources, missing `syncSoon()`, non-deterministic invoice data, hard-coded UI strings (missing in either `.arb` file), raw `SnackBar`/`AlertDialog`/`AppBar`, non-English code comments, and debug prints.
 
 ### Step 6 — Report
 
