@@ -1,12 +1,47 @@
 import { t } from "elysia";
 import mongoose, { Schema } from "mongoose";
-import type { ConfidenceLevel, IGlossaryEntry } from "./types";
+import type {
+	CefrLevel,
+	ConfidenceLevel,
+	IGlossaryEntry,
+	IVocabDetails,
+} from "./types";
 
 const confidenceEnum = t.Union([
 	t.Literal("new"),
 	t.Literal("learning"),
 	t.Literal("known"),
 ]);
+
+const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] satisfies CefrLevel[];
+
+const cefrEnum = t.Union(CEFR_LEVELS.map((level) => t.Literal(level)));
+
+const shortList = t.Array(t.String({ maxLength: 120 }), { maxItems: 10 });
+
+// Language-learning details (Bulk Add Vocabulary). Every field is optional so
+// the AI can leave out what it can't produce reliably.
+export const vocabDetails = t.Object({
+	lemma: t.Optional(t.String({ maxLength: 120 })),
+	partOfSpeech: t.Optional(t.String({ maxLength: 40 })),
+	pronunciation: t.Optional(t.String({ maxLength: 120 })),
+	translation: t.Optional(t.String({ maxLength: 300 })),
+	examples: t.Optional(
+		t.Array(
+			t.Object({
+				sentence: t.String({ minLength: 1, maxLength: 500 }),
+				translation: t.Optional(t.String({ maxLength: 500 })),
+			}),
+			{ maxItems: 5 },
+		),
+	),
+	synonyms: t.Optional(shortList),
+	antonyms: t.Optional(shortList),
+	cefr: t.Optional(cefrEnum),
+	usageNote: t.Optional(t.String({ maxLength: 1000 })),
+	collocations: t.Optional(shortList),
+	context: t.Optional(t.String({ maxLength: 1000 })),
+});
 
 export const glossaryCreate = t.Object({
 	term: t.String({ minLength: 1, maxLength: 255 }),
@@ -16,6 +51,19 @@ export const glossaryCreate = t.Object({
 	category: t.Optional(t.String({ maxLength: 100 })),
 	sourceNote: t.Optional(t.String({ maxLength: 1000 })),
 	confidence: t.Optional(confidenceEnum),
+	vocab: t.Optional(vocabDetails),
+});
+
+export const MAX_BULK_ENTRIES = 200;
+
+// Entries are validated one by one in the service (not here) so a single bad
+// entry is reported as failed instead of rejecting the whole import.
+export const glossaryBulkCreate = t.Object({
+	entries: t.Array(t.Unknown(), { minItems: 1, maxItems: MAX_BULK_ENTRIES }),
+});
+
+export const glossaryExists = t.Object({
+	terms: t.Array(t.String({ maxLength: 255 }), { maxItems: 1000 }),
 });
 
 export const glossaryUpdate = t.Partial(
@@ -27,6 +75,7 @@ export const glossaryUpdate = t.Partial(
 		category: t.String({ maxLength: 100 }),
 		sourceNote: t.String({ maxLength: 1000 }),
 		confidence: confidenceEnum,
+		vocab: vocabDetails,
 	}),
 );
 
@@ -44,8 +93,36 @@ export const glossaryQuery = t.Object({
 export type GlossaryCreate = typeof glossaryCreate.static;
 export type GlossaryUpdate = typeof glossaryUpdate.static;
 export type GlossaryQuery = typeof glossaryQuery.static;
+export type GlossaryBulkCreate = typeof glossaryBulkCreate.static;
+export type GlossaryExists = typeof glossaryExists.static;
 
 // ─── Mongoose model ───────────────────────────────────────────
+
+const VocabDetailsSchema = new Schema<IVocabDetails>(
+	{
+		lemma: { type: String, trim: true, maxlength: 120 },
+		partOfSpeech: { type: String, trim: true, maxlength: 40 },
+		pronunciation: { type: String, trim: true, maxlength: 120 },
+		translation: { type: String, trim: true, maxlength: 300 },
+		examples: {
+			type: [
+				{
+					_id: false,
+					sentence: { type: String, required: true, maxlength: 500 },
+					translation: { type: String, maxlength: 500 },
+				},
+			],
+			default: undefined,
+		},
+		synonyms: { type: [String], default: undefined },
+		antonyms: { type: [String], default: undefined },
+		cefr: { type: String, enum: CEFR_LEVELS },
+		usageNote: { type: String, maxlength: 1000 },
+		collocations: { type: [String], default: undefined },
+		context: { type: String, maxlength: 1000 },
+	},
+	{ _id: false },
+);
 
 const GlossaryEntrySchema = new Schema<IGlossaryEntry>(
 	{
@@ -59,6 +136,7 @@ const GlossaryEntrySchema = new Schema<IGlossaryEntry>(
 			enum: ["new", "learning", "known"] satisfies ConfidenceLevel[],
 			default: "new",
 		},
+		vocab: { type: VocabDetailsSchema, default: undefined },
 		createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
 	},
 	{ timestamps: true },

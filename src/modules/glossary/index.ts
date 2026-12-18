@@ -1,7 +1,13 @@
 import { Elysia } from "elysia";
 import { guard } from "../../libs/guard";
 import { objectIdParam } from "../../libs/schema";
-import { glossaryCreate, glossaryQuery, glossaryUpdate } from "./model";
+import {
+	glossaryBulkCreate,
+	glossaryCreate,
+	glossaryExists,
+	glossaryQuery,
+	glossaryUpdate,
+} from "./model";
 import { GlossaryService } from "./service";
 
 export const glossaryModule = new Elysia({ prefix: "/glossary" }).guard(
@@ -15,6 +21,18 @@ export const glossaryModule = new Elysia({ prefix: "/glossary" }).guard(
 			.post("/", ({ user, body }) => GlossaryService.create(user.sub, body), {
 				body: glossaryCreate,
 			})
+			// Bulk import (Bulk Add Vocabulary) — partial success, per-entry report.
+			.post(
+				"/bulk",
+				({ user, body }) => GlossaryService.bulkCreate(user.sub, body),
+				{ body: glossaryBulkCreate },
+			)
+			// Case-insensitive "which of these terms do I already have?"
+			.post(
+				"/exists",
+				({ user, body }) => GlossaryService.findExisting(user.sub, body),
+				{ body: glossaryExists },
+			)
 			.get(
 				"/:id",
 				({ user, params: { id } }) => GlossaryService.findById(id, user.sub),
