@@ -232,16 +232,17 @@ export abstract class GlossaryService {
 				sort.createdAt = -1;
 		}
 
-		let queryBuilder = GlossaryEntry.find(filter);
-
+		// Search narrows the same owner/category/confidence filter, so results
+		// never leak other users' entries and `total` counts the matches.
 		if (query.search) {
-			queryBuilder = GlossaryEntry.find(
-				{ $text: { $search: query.search } },
-				{ score: { $meta: "textScore" } as const },
-			).sort({ score: { $meta: "textScore" }, ...sort });
-		} else {
-			queryBuilder = queryBuilder.sort(sort);
+			filter.$text = { $search: query.search };
 		}
+
+		const queryBuilder = query.search
+			? GlossaryEntry.find(filter, {
+					score: { $meta: "textScore" } as const,
+				}).sort({ score: { $meta: "textScore" }, ...sort })
+			: GlossaryEntry.find(filter).sort(sort);
 
 		const [entries, total] = await Promise.all([
 			queryBuilder
