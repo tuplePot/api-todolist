@@ -20,6 +20,8 @@ export interface IVocabDetails {
 	pronunciation?: string;
 	/** Indonesian translation */
 	translation?: string;
+	/** The definition in Indonesian */
+	definitionTranslation?: string;
 	examples?: IVocabExample[];
 	synonyms?: string[];
 	antonyms?: string[];

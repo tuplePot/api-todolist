@@ -26,6 +26,8 @@ export const vocabDetails = t.Object({
 	partOfSpeech: t.Optional(t.String({ maxLength: 40 })),
 	pronunciation: t.Optional(t.String({ maxLength: 120 })),
 	translation: t.Optional(t.String({ maxLength: 300 })),
+	/** The definition in Indonesian */
+	definitionTranslation: t.Optional(t.String({ maxLength: 1000 })),
 	examples: t.Optional(
 		t.Array(
 			t.Object({
@@ -104,6 +106,7 @@ const VocabDetailsSchema = new Schema<IVocabDetails>(
 		partOfSpeech: { type: String, trim: true, maxlength: 40 },
 		pronunciation: { type: String, trim: true, maxlength: 120 },
 		translation: { type: String, trim: true, maxlength: 300 },
+		definitionTranslation: { type: String, trim: true, maxlength: 1000 },
 		examples: {
 			type: [
 				{
