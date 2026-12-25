@@ -21,6 +21,8 @@ export const glossaryModule = new Elysia({ prefix: "/glossary" }).guard(
 			.post("/", ({ user, body }) => GlossaryService.create(user.sub, body), {
 				body: glossaryCreate,
 			})
+			// Word counts per book and letter — the shelf, without the words.
+			.get("/summary", ({ user }) => GlossaryService.summary(user.sub))
 			// Bulk import (Bulk Add Vocabulary) — partial success, per-entry report.
 			.post(
 				"/bulk",

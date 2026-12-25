@@ -1,4 +1,5 @@
 import { TypeCompiler } from "@sinclair/typebox/compiler";
+import { Types } from "mongoose";
 import { fail, ok } from "../../libs/response";
 import type {
 	GlossaryBulkCreate,
@@ -7,12 +8,39 @@ import type {
 	GlossaryQuery,
 	GlossaryUpdate,
 } from "./model";
-import { GlossaryEntry, glossaryCreate } from "./model";
+import { GlossaryEntry, glossaryCreate, TERM_COLLATION } from "./model";
+import type { ConfidenceLevel } from "./types";
 
 const createValidator = TypeCompiler.Compile(glossaryCreate);
 
-/** Case-insensitive compare — matches how terms are deduplicated. */
-const TERM_COLLATION = { locale: "en", strength: 2 } as const;
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Every character that counts as a letter A–Z, by letter ("E" → "EeÈèÉé…").
+ * Regexes ignore collations, so accents have to be spelled out.
+ */
+const CHARS_BY_LETTER = (() => {
+	const chars: Record<string, string> = {};
+	for (let code = 0; code < 0x2200; code++) {
+		const char = String.fromCharCode(code);
+		const letter = char.normalize("NFD").charAt(0).toUpperCase();
+		if (/^[A-Z]$/.test(letter)) chars[letter] = (chars[letter] ?? "") + char;
+	}
+	return chars;
+})();
+
+const startsWithLetter = (letter: string) =>
+	letter === "#"
+		? new RegExp(`^[^${Object.values(CHARS_BY_LETTER).join("")}]`)
+		: new RegExp(`^[${CHARS_BY_LETTER[letter]}]`);
+
+/** Same book title, whatever the case and spacing it was saved with. */
+function isBook(title: string): RegExp {
+	const words = title.trim().split(/\s+/).map(escapeRegex);
+	// JS counts a no-break space (pasted titles) as whitespace, MongoDB doesn't.
+	const space = "[\\s\u00a0]";
+	return new RegExp(`^${space}*${words.join(`${space}+`)}${space}*$`, "i");
+}
 
 /** Key for case/whitespace-insensitive term comparison. */
 export function termKey(term: string): string {
@@ -208,6 +236,34 @@ export abstract class GlossaryService {
 		const page = query.page ?? 1;
 		const limit = query.limit ?? 50;
 		const filter: Record<string, unknown> = { createdBy: userId };
+		// Text search can't run with a collation, so it keeps the binary order.
+		const collate =
+			!query.search &&
+			(query.sort === "az" ||
+				query.term !== undefined ||
+				query.letter !== undefined);
+
+		const term: Record<string, unknown> = {};
+		if (query.term !== undefined) term.$eq = query.term.trim();
+		if (query.letter !== undefined) {
+			term.$regex = startsWithLetter(query.letter);
+			// The regex decides; the range lets the index skip the other letters.
+			if (collate && query.letter !== "#") {
+				term.$gte = query.letter;
+				if (query.letter !== "Z")
+					term.$lt = String.fromCharCode(query.letter.charCodeAt(0) + 1);
+			}
+		}
+		if (Object.keys(term).length > 0) filter.term = term;
+
+		if (query.book !== undefined) {
+			filter.sourceNote = isBook(query.book);
+		}
+
+		if (query.contains !== undefined) {
+			const rx = new RegExp(escapeRegex(query.contains.trim()), "i");
+			filter.$or = [{ term: rx }, { "vocab.translation": rx }];
+		}
 
 		if (query.category !== undefined) {
 			filter.category = query.category;
@@ -221,6 +277,8 @@ export abstract class GlossaryService {
 		switch (query.sort) {
 			case "az":
 				sort.term = 1;
+				// Keeps pages stable when two terms compare equal.
+				sort._id = 1;
 				break;
 			case "newest":
 				sort.createdAt = -1;
@@ -238,21 +296,62 @@ export abstract class GlossaryService {
 			filter.$text = { $search: query.search };
 		}
 
+		const options = collate ? { collation: TERM_COLLATION } : {};
 		const queryBuilder = query.search
 			? GlossaryEntry.find(filter, {
 					score: { $meta: "textScore" } as const,
 				}).sort({ score: { $meta: "textScore" }, ...sort })
-			: GlossaryEntry.find(filter).sort(sort);
+			: GlossaryEntry.find(filter, null, options).sort(sort);
 
 		const [entries, total] = await Promise.all([
 			queryBuilder
 				.skip((page - 1) * limit)
 				.limit(limit)
 				.lean(),
-			GlossaryEntry.countDocuments(filter),
+			GlossaryEntry.countDocuments(filter, options),
 		]);
 
 		return ok({ entries, total, page, limit }, "Glossary entries fetched");
+	}
+
+	/**
+	 * How many words each book has per first letter and confidence, with the
+	 * first and last term of each group. Lets the client draw the shelf and the
+	 * A–Z tabs without loading any entry.
+	 */
+	static async summary(userId: string) {
+		const groups = await GlossaryEntry.aggregate<{
+			book: string | null;
+			confidence: ConfidenceLevel;
+			count: number;
+			first: string;
+			last: string;
+		}>([
+			{ $match: { createdBy: new Types.ObjectId(userId) } },
+			{
+				$group: {
+					_id: {
+						book: "$sourceNote",
+						initial: { $substrCP: ["$term", 0, 1] },
+						confidence: "$confidence",
+					},
+					count: { $sum: 1 },
+					first: { $min: "$term" },
+					last: { $max: "$term" },
+				},
+			},
+			{
+				$project: {
+					_id: 0,
+					book: { $ifNull: ["$_id.book", null] },
+					confidence: "$_id.confidence",
+					count: 1,
+					first: 1,
+					last: 1,
+				},
+			},
+		]);
+		return ok({ groups }, "Glossary summary fetched");
 	}
 
 	static async findById(id: string, userId: string) {

@@ -83,6 +83,14 @@ export const glossaryUpdate = t.Partial(
 
 export const glossaryQuery = t.Object({
 	search: t.Optional(t.String()),
+	/** Part of the term or of its Indonesian translation ("luct" → reluctant). */
+	contains: t.Optional(t.String({ minLength: 1, maxLength: 255 })),
+	/** The whole term, ignoring case. */
+	term: t.Optional(t.String({ minLength: 1, maxLength: 255 })),
+	/** First letter of the term, accents folded; "#" = not a letter A–Z. */
+	letter: t.Optional(t.String({ pattern: "^[A-Z#]$" })),
+	/** Book the words come from (`sourceNote`), ignoring case and extra spaces. */
+	book: t.Optional(t.String({ minLength: 1, maxLength: 1000 })),
 	category: t.Optional(t.String({ maxLength: 100 })),
 	confidence: t.Optional(confidenceEnum),
 	sort: t.Optional(
@@ -99,6 +107,9 @@ export type GlossaryBulkCreate = typeof glossaryBulkCreate.static;
 export type GlossaryExists = typeof glossaryExists.static;
 
 // ─── Mongoose model ───────────────────────────────────────────
+
+/** Case-insensitive compare — how terms are deduplicated and sorted A–Z. */
+export const TERM_COLLATION = { locale: "en", strength: 2 } as const;
 
 const VocabDetailsSchema = new Schema<IVocabDetails>(
 	{
@@ -148,6 +159,11 @@ const GlossaryEntrySchema = new Schema<IGlossaryEntry>(
 GlossaryEntrySchema.index({ createdBy: 1, confidence: 1 });
 GlossaryEntrySchema.index({ createdBy: 1, category: 1 });
 GlossaryEntrySchema.index({ createdBy: 1, color: 1 });
+// A–Z pages. Only used by queries that ask for the same collation.
+GlossaryEntrySchema.index(
+	{ createdBy: 1, term: 1, _id: 1 },
+	{ collation: TERM_COLLATION },
+);
 GlossaryEntrySchema.index({ term: "text", definition: "text" });
 
 export const GlossaryEntry = mongoose.model<IGlossaryEntry>(
